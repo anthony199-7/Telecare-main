@@ -1,40 +1,55 @@
-/** @format */
+import { useContext, useEffect, useState } from "react";
+import { AdminContext } from "../../context/AdminContext.jsx";
+import axios from "axios";
 
-import React, { useEffect } from "react";
-import { useContext } from "react";
-import { AdminContext } from "../../context/AdminContext";
+ //Display all doctors list in Admin panel
 const DoctorsList = () => {
-  const { doctors, aToken, getAllDoctors, changeAvailability } =
-    useContext(AdminContext);
+  const { backendUrl, aToken } = useContext(AdminContext);
+  const [doctors, setDoctors] = useState([]);
+
+  const getAllDoctors = async () => {
+    try {
+      const { data } = await axios.get(backendUrl + "/api/admin/all-doctors", {
+        headers: { atoken: aToken },
+      });
+      if (data.success) setDoctors(data.doctors);
+    } catch (e) {
+      console.log(e.message);
+    }
+  };
+
+  const changeAvailability = async (docId) => {
+    try {
+      const { data } = await axios.post(
+        backendUrl + "/api/admin/change-availability",
+        { docId },
+        { headers: { atoken: aToken } }
+      );
+      if (data.success) getAllDoctors();
+    } catch (e) {
+      console.log(e.message);
+    }
+  };
 
   useEffect(() => {
-    if (aToken) {
-      getAllDoctors();
-    }
+    if (aToken) getAllDoctors();
   }, [aToken]);
+
   return (
-    <div className="m-5 max-h-[90vh] overflow-y-scroll">
-      <h1 className="text-lg font-medium">All Doctors</h1>
-      <div className="w-full flex flex-wrap gap-4 pt-5 gap-y-6">
-        {doctors.map((item, index) => (
-          <div
-            className="border border-indigo-200 rounded-xl max-w-56 overflow-hidden cursor-pointer group"
-            key={index}>
-            <img
-              className="bg-indigo-50 group-hover:bg-primary transition-all duration-500"
-              src={item.image}
-              alt=""
-            />
-            <div className="p-4">
-              <p className="text-neutral-800 text-lg font-medium">
-                {item.name}
-              </p>
-              <p className="text-zinc-600 text-sm">{item.speciality}</p>
-              <div className="mt-2 flex items-center gap-1 text-smj">
+    <div className="m-5">
+      <p className="text-lg font-medium">All Doctors</p>
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mt-4">
+        {doctors.map((d) => (
+          <div key={d._id} className="border rounded-xl overflow-hidden">
+            <img src={d.image} alt={d.name} className="h-48 w-full object-cover bg-blue-50" />
+            <div className="p-3 text-sm">
+              <p className="font-semibold text-base">{d.name}</p>
+              <p className="text-gray-500">{d.speciality}</p>
+              <div className="flex items-center gap-2 mt-2">
                 <input
-                  onChange={() => changeAvailability(item._id)}
                   type="checkbox"
-                  checked={item.available}
+                  checked={d.available}
+                  onChange={() => changeAvailability(d._id)}
                 />
                 <p>Available</p>
               </div>
@@ -42,6 +57,9 @@ const DoctorsList = () => {
           </div>
         ))}
       </div>
+      {doctors.length === 0 && (
+        <p className="text-gray-500 mt-4">No doctors yet. Add one from Add Doctor page.</p>
+      )}
     </div>
   );
 };

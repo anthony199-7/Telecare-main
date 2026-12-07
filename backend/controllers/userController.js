@@ -1,220 +1,292 @@
-/** @format */
-
-// api for login , register , logout , get user info, update profile gate profile book appointment cancel appointment payment gateway
 import validator from "validator";
 import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
-import UserModel from "../models/userModel.js";
+import userModel from "../models/userModel.js";
 import doctorModel from "../models/doctorModel.js";
 import appointmentModel from "../models/appointmentModel.js";
+import jwt from "jsonwebtoken";
 import { v2 as cloudinary } from "cloudinary";
-import fs from "node:fs";
-// to register a user
+import { unlink } from "node:fs/promises";
+
+// POST /api/user/register
 const registerUser = async (req, res) => {
   try {
     const { name, email, password } = req.body;
-    // check if user already exists
-    if (!name || !password || !email) {
-      return res.json({ success: false, message: "All fields are required" });
+    if (!name || !email || !password) {
+      return res.json({ success: false, message: "Missing details" });
     }
-    // validate email
     if (!validator.isEmail(email)) {
-      return res.json({ success: false, message: "Invalid email" });
+      return res.json({ success: false, message: "Enter a valid email" });
     }
-    // check password strength
     if (password.length < 8) {
-      return res.json({
-        success: false,
-        message: "Password must be at least 8 characters",
-      });
+      return res.json({ success: false, message: "Password must be 8+ chars" });
     }
+    const normalizedEmail = email.trim().toLowerCase();
+    const exists = await userModel.findOne({ email: normalizedEmail });
+    if (exists) return res.json({ success: false, message: "User already exists" });
 
-    // hash password
     const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
-
-    // save user to database
-    const userData = { name, email, password: hashedPassword };
-
-    const newUser = new UserModel(userData);
-    const user = await newUser.save();
-
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
-      expiresIn: "7d",
-    });
-    res.json({ success: true, message: "User registered successfully", token });
-  } catch (error) {
-    console.error("Error in registerUser:", error);
-    res.status(500).json({ success: false, message: "Server error" });
+    const hashed = await bcrypt.hash(password, salt);
+    const user = await userModel.create({ name, email: normalizedEmail, password: hashed });
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET);
+    res.json({ success: true, token });
+  } catch (e) {
+    res.json({ success: false, message: e.message });
   }
 };
-// login user
 
+// POST /api/user/login
 const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
-    const user = await UserModel.findOne({ email }).select("+password");
-
-    if (!user || !user.password) {
-      return res.json({ success: false, message: "Invalid email or password" });
+    if (typeof email !== "string" || typeof password !== "string") {
+      return res.status(400).json({ success: false, message: "Email and password are required" });
     }
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (isMatch) {
-      const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
-        expiresIn: "7d",
-      });
-      res.json({ success: true, token });
-    } else {
-      res.json({ success: false, message: "Invalid email or password" });
-    }
-  } catch (error) {
-    console.error("Error in loginUser:", error);
-    res.status(500).json({ success: false, message: "Server error" });
+    const user = await userModel.findOne({ email: email.trim().toLowerCase() }).select("+password");
+    if (!user) return res.json({ success: false, message: "User does not exist" });
+    const match = await bcrypt.compare(password, user.password);
+    if (!match) return res.json({ success: false, message: "Invalid credentials" });
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET);
+    res.json({ success: true, token });
+  } catch (e) {
+    res.json({ success: false, message: e.message });
   }
 };
 
-// API to get user profile data
+// GET /api/user/get-profile
 const getProfile = async (req, res) => {
   try {
-    const userId = req.userId; // extracted from token middleware
-    if (!userId) {
-      return res
-        .status(400)
-        .json({ success: false, message: "User ID missing from request" });
+    const user = await userModel.findById(req.userId).select("-password");
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
     }
-    const userData = await UserModel.findById(userId).select("-password");
-    res.json({ success: true, userData });
-  } catch (error) {
-    console.log(error);
-    res.json({ success: false, message: error.message });
+    res.json({ success: true, userData: user });
+  } catch (e) {
+    res.json({ success: false, message: e.message });
   }
 };
 
-//API to update user profile
-
-
-
+// POST /api/user/update-profile
 const updateProfile = async (req, res) => {
-    try {
-        const userId = req.userId; // ID attached by authUser middleware
-        
-        // 1. Extract and PARSE the address field
-        const { name, email, phone, gender, dob, address, oldImagePublicId } = req.body;
-        
-        // Convert the stringified address back into an object
-        const parsedAddress = JSON.parse(address); 
-
-        // 2. Prepare update data
-        const updateData = {
-            name, email, phone, gender, dob, address: parsedAddress
-        };
-        
-        // 3. Handle Image Upload/Deletion
-        if (req.file) { // <-- CRUCIAL: Only run if a file was successfully processed by Multer
-            
-            // Delete old image from Cloudinary (if public ID exists)
-            // Upload new image using the path provided by Multer
-            const uploadResult = await cloudinary.uploader.upload(req.file.path, {
-                folder: "telecare_profiles",
-            });
-            
-            // Update data with the new image URL and Public ID
-            updateData.image = uploadResult.secure_url;
-            updateData.imagePublicId = uploadResult.public_id;
-
-            // Delete the temporary file created by Multer
-            fs.unlinkSync(req.file.path); 
-
-            if (oldImagePublicId) {
-                await cloudinary.uploader.destroy(oldImagePublicId);
-            }
-        }
-
-        // 4. Find and Update the user
-        const updatedUser = await UserModel.findByIdAndUpdate(
-            userId, 
-            { $set: updateData }, 
-            { new: true, runValidators: true } // new: true returns the updated document
-        ).select('-password'); 
-
-        if (!updatedUser) {
-            return res.status(404).json({ success: false, message: "User not found." });
-        }
-
-        res.json({ 
-            success: true, 
-            message: "Profile updated successfully.", 
-            userData: updatedUser 
-        });
-
-    } catch (error) {
-        // Log the actual error to your terminal for debugging (the validation error was caught here)
-        console.error("Error updating profile:", error); 
-        res.status(500).json({ success: false, message: "Server error during profile update." });
+  const imageFile = req.file;
+  try {
+    const { name, email, phone, address, dob, gender } = req.body;
+    if (!req.userId || !name || !email || !phone || !dob || !gender || !address) {
+      return res.status(400).json({ success: false, message: "Missing details" });
     }
+    if (!validator.isEmail(email)) {
+      return res.status(400).json({ success: false, message: "Invalid email" });
+    }
+    let parsedAddress;
+    try {
+      parsedAddress = typeof address === "string" ? JSON.parse(address) : address;
+    } catch {
+      return res.status(400).json({ success: false, message: "Invalid address" });
+    }
+    if (!parsedAddress || typeof parsedAddress !== "object" || Array.isArray(parsedAddress)) {
+      return res.status(400).json({ success: false, message: "Invalid address" });
+    }
+
+    const currentUser = await userModel.findById(req.userId).select("imagePublicId");
+    if (!currentUser) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingUser = await userModel.findOne({
+      email: normalizedEmail,
+      _id: { $ne: req.userId },
+    });
+    if (existingUser) {
+      return res.status(409).json({ success: false, message: "Email is already in use" });
+    }
+
+    const updateData = {
+      name,
+      email: normalizedEmail,
+      phone,
+      address: parsedAddress,
+      dob,
+      gender,
+    };
+    if (imageFile) {
+      const upload = await cloudinary.uploader.upload(imageFile.path, {
+        resource_type: "image",
+        folder: "telecare_profiles",
+      });
+      updateData.image = upload.secure_url;
+      updateData.imagePublicId = upload.public_id;
+    }
+    const updatedUser = await userModel.findByIdAndUpdate(req.userId, updateData, {
+      new: true,
+      runValidators: true,
+    }).select("-password");
+    if (!updatedUser) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+    if (
+      imageFile &&
+      currentUser.imagePublicId &&
+      currentUser.imagePublicId !== updatedUser.imagePublicId
+    ) {
+      try {
+        await cloudinary.uploader.destroy(currentUser.imagePublicId);
+      } catch (error) {
+        console.error("Unable to remove previous user profile image:", error);
+      }
+    }
+    return res.json({
+      success: true,
+      message: "Profile updated",
+      userData: updatedUser,
+    });
+  } catch (e) {
+    console.error("Unable to update user profile:", e);
+    return res.status(500).json({ success: false, message: "Unable to update profile" });
+  } finally {
+    if (imageFile?.path) {
+      try {
+        await unlink(imageFile.path);
+      } catch (error) {
+        if (error.code !== "ENOENT") console.error("Unable to remove uploaded profile image:", error);
+      }
+    }
+  }
 };
 
-// API to book appointment
+// POST /api/user/book-appointment
 const bookAppointment = async (req, res) => {
-    try {
-        const { docId, slotDate, slotTime } = req.body;
-        const userId = req.userId;
+  const { docId, slotDate, slotTime } = req.body;
+  const userId = req.userId;
 
-        const docData = await doctorModel.findById(docId).select("-password");
+  if (
+    !userId ||
+    typeof docId !== "string" ||
+    !validator.isMongoId(docId) ||
+    typeof slotDate !== "string" ||
+    !/^\d{1,2}_\d{1,2}_\d{4}$/.test(slotDate) ||
+    typeof slotTime !== "string" ||
+    !slotTime.trim() ||
+    slotTime.trim() !== slotTime ||
+    slotTime.length > 32
+  ) {
+    return res.status(400).json({ success: false, message: "Invalid appointment details" });
+  }
 
-        if (!docData) {
-            return res.status(404).json({ success: false, message: "Doctor not found" });
-        }
+  const [day, month, year] = slotDate.split("_").map(Number);
+  const requestedDate = new Date(year, month - 1, day);
+  if (
+    requestedDate.getFullYear() !== year ||
+    requestedDate.getMonth() !== month - 1 ||
+    requestedDate.getDate() !== day
+  ) {
+    return res.status(400).json({ success: false, message: "Invalid appointment date" });
+  }
 
-        if (!docData.available) {
-            return res.json({ success: false, message: "Doctor not available" });
-        }
-
-        const slots_booked = docData.slots_booked || {};
-
-        // Checking for availability
-        if (slots_booked[slotDate]) {
-            if (slots_booked[slotDate].includes(slotTime)) {
-                return res.json({ success: false, message: "Slot not available" });
-            }
-        } else {
-            slots_booked[slotDate] = [];
-        }
-
-        slots_booked[slotDate].push(slotTime);
-
-        const userData = await UserModel.findById(userId).select("-password");
-        if (!userData) {
-            return res.status(404).json({ success: false, message: "User not found" });
-        }
-        const doctorData = docData.toObject();
-        delete doctorData.password;
-        delete doctorData.slots_booked;
-
-        const appointmentData = {
-            userId,
-            docId,
-            userData,
-            docData: doctorData,
-            amount: docData.fees,
-            slotTime,
-            slotDate,
-            date: Date.now()
-        };
-
-        const newAppointment = new appointmentModel(appointmentData);
-        await newAppointment.save();
-
-        // Save new slots data to doctor
-        await doctorModel.findByIdAndUpdate(docId, { slots_booked });
-
-        res.json({ success: true, message: "Appointment Booked" });
-
-    } catch (error) {
-        console.log(error);
-        res.json({ success: false, message: error.message });
+  try {
+    const doc = await doctorModel.findById(docId).select("-password -slots_booked");
+    if (!doc) {
+      return res.status(404).json({ success: false, message: "Doctor not found" });
     }
+
+    if (!doc.available) {
+      return res.status(409).json({ success: false, message: "Doctor not available" });
+    }
+
+    const user = await userModel.findById(userId).select("-password");
+    if (!user) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    const slotPath = `slots_booked.${slotDate}`;
+    const reservedDoctor = await doctorModel.findOneAndUpdate(
+      {
+        _id: docId,
+        available: true,
+        [slotPath]: { $ne: slotTime },
+      },
+      { $addToSet: { [slotPath]: slotTime } },
+      { new: true },
+    );
+    if (!reservedDoctor) {
+      return res.status(409).json({ success: false, message: "Slot not available" });
+    }
+
+    try {
+      await appointmentModel.create({
+        userId,
+        docId,
+        slotDate,
+        slotTime,
+        userData: user,
+        docData: doc,
+        amount: doc.fees,
+        date: Date.now(),
+      });
+    } catch (error) {
+      await doctorModel.updateOne({ _id: docId }, { $pull: { [slotPath]: slotTime } });
+      throw error;
+    }
+
+    return res.status(201).json({ success: true, message: "Appointment booked" });
+  } catch (error) {
+    console.error("Error booking appointment:", error);
+    return res.status(500).json({ success: false, message: "Unable to book appointment" });
+  }
 };
 
+// GET /api/user/appointments
+const listAppointment = async (req, res) => {
+  try {
+    const appointments = await appointmentModel.find({ userId: req.userId });
+    return res.json({ success: true, appointments });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
 
-export { registerUser, loginUser, getProfile, updateProfile, bookAppointment };
+// POST /api/user/cancel-appointment
+const cancelAppointment = async (req, res) => {
+  try {
+    const { appointmentId } = req.body;
+    if (typeof appointmentId !== "string" || !validator.isMongoId(appointmentId)) {
+      return res.status(400).json({ success: false, message: "Invalid appointment ID" });
+    }
+
+    const appointment = await appointmentModel.findById(appointmentId);
+    if (!appointment) {
+      return res.status(404).json({ success: false, message: "Appointment not found" });
+    }
+    if (appointment.userId !== req.userId) {
+      return res.status(403).json({ success: false, message: "Unauthorized" });
+    }
+    if (appointment.cancelled) {
+      return res.status(409).json({ success: false, message: "Appointment already cancelled" });
+    }
+
+    const { docId, slotDate, slotTime } = appointment;
+    const slotPath = `slots_booked.${slotDate}`;
+    const doctor = await doctorModel.findByIdAndUpdate(
+      docId,
+      { $pull: { [slotPath]: slotTime } },
+      { new: true },
+    );
+    if (!doctor) {
+      return res.status(404).json({ success: false, message: "Doctor not found" });
+    }
+
+    appointment.cancelled = true;
+    await appointment.save();
+    return res.json({ success: true, message: "Appointment cancelled" });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export {
+  registerUser,
+  loginUser,
+  getProfile,
+  updateProfile,
+  bookAppointment,
+  listAppointment,
+  cancelAppointment,
+};

@@ -1,99 +1,57 @@
-/** @format */
-
-import React, { useContext, useState } from "react";
-import { assets } from "../assets/assets";
-import { AdminContext } from "../context/AdminContext";
+import { useContext, useState } from "react";
+import { AdminContext } from "../context/AdminContext.jsx";
+import { DoctorContext } from "../context/DoctorContext.jsx";
 import axios from "axios";
-import { toast } from "react-toastify";
+import { useNavigate } from "react-router-dom";
+
 const Login = () => {
-  const [state, setState] = useState("Admin");
+  const [state, setState] = useState("Admin"); // Admin | Doctor
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const { setAToken, backendUrl } = useContext(AdminContext);
+  const { setDToken } = useContext(DoctorContext);
+  const navigate = useNavigate();
 
-  const onSubmitHandler = async (event) => {
-    event.preventDefault();
-
+  const onSubmit = async (e) => {
+    e.preventDefault();
     try {
       if (state === "Admin") {
-
-      const {data} = await axios.post(backendUrl + '/api/admin/login',{email,password})
-
-      if (data.success) {
-        localStorage.setItem('aToken',data.token)
-        setAToken(data.token);
+        const { data } = await axios.post(backendUrl + "/api/admin/login", { email, password });
+        if (data.success) {
+          localStorage.setItem("aToken", data.token);
+          setAToken(data.token);
+          navigate("/add-doctor");
+        } else alert(data.message);
       } else {
-        toast.error(data.message)
+        const { data } = await axios.post(backendUrl + "/api/doctor/login", { email, password });
+        if (data.success) {
+          localStorage.setItem("dToken", data.token);
+          setDToken(data.token);
+          navigate("/doctor-dashboard");
+        } else alert(data.message);
       }
-      
-    } else {
-        
-      }
-    } catch (error) {
-      
+    } catch (err) {
+      alert(err.message);
     }
   };
 
-
- 
-  
-
   return (
-    <form onSubmit={onSubmitHandler} className="min-h-[80vh] flex items-center">
-      <div className="flex flex-col gap-3 m-auto items-start p-8 min-w-[340px] sm:min-w-96 border round-xl text-[#5E5E5E] text-sm shadow-lg">
-        <p className="text-2xl font-semibold m-auto">
-          <span className="text-primary">{state} </span> Login
-          {/* Text inside the span is cut off, but the span tag is closing here */}
-        </p>
-        <div className="w-full">
+    <form onSubmit={onSubmit} className="min-h-[80vh] flex items-center justify-center">
+      <div className="border shadow-lg rounded-xl p-8 w-96">
+        <p className="text-2xl font-semibold text-center">{state} Login</p>
+        <div className="mt-4 text-sm">
           <p>Email</p>
-          <input
-            onChange={(e) => setEmail(e.target.value)}
-            value={email}
-            placeholder="email"
-            className="border border-[#DADADA] rounded w-full p-2 mt-1"
-            type="email"
-            required
-          />
+          <input value={email} onChange={(e)=>setEmail(e.target.value)} className="border rounded w-full p-2 mt-1" type="email" required />
+          <p className="mt-3">Password</p>
+          <input value={password} onChange={(e)=>setPassword(e.target.value)} className="border rounded w-full p-2 mt-1" type="password" required />
         </div>
-        <div className="w-full">
-          <p>Password</p>
-          <input
-            onChange={(e) => setPassword(e.target.value)}
-            value={password}
-            placeholder="password"
-            className="border border-[#DADADA] rounded w-full p-2 mt-1"
-            type="password"
-            required
-          />
-        </div>
-        <button
-          type="submit"
-          className="bg-blue-900 text-white w-full py-2 rounded-md text-base">
-          Login
-        </button>
-
-        {state === "Admin" ? (
-          <p>
-            Doctor Login?{" "}
-            <span
-              className="text-primary underline cursor-pointer"
-              onClick={() => setState("Doctor")}>
-              {" "}
-              Click here
-            </span>
-          </p>
-        ) : (
-          <p>
-            Admin Login?{" "}
-            <span
-              className="text-primary underline cursor-pointer"
-              onClick={() => setState("Admin")}>
-              {" "}
-              Click here
-            </span>
-          </p>
-        )}
+        <button className="bg-blue-600 text-white w-full py-2 rounded mt-4">Login</button>
+        <p className="text-sm mt-3 text-center">
+          {state === "Admin" ? "Doctor Login? " : "Admin Login? "}
+          <span onClick={()=>setState(state==="Admin"?"Doctor":"Admin")} className="text-blue-600 underline cursor-pointer">
+            Click here
+          </span>
+        </p>
       </div>
     </form>
   );

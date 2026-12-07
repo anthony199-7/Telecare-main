@@ -1,4 +1,4 @@
-/** @format */
+ /** @format */
 import jwt from 'jsonwebtoken';
 // user authentication middleware
 const authUser = async (req, res, next) => {
@@ -23,10 +23,9 @@ const authUser = async (req, res, next) => {
 
  req.userId = token_decode.id;
 
-    next();
+    return next();
   } catch (error) {
-    console.log(error);
-    res.json({ success: false, message: error.message });
+    return res.status(401).json({ success: false, message: "Not authorized" });
   }
 };
 

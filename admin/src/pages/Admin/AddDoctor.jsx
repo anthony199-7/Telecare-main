@@ -184,18 +184,12 @@ const AddDoctor = () => {
                 className="border rounded px-3 py-2"
                 name=""
                 id="">
-                <option value="Cardiologist">Cardiologist</option>
-                <option value="Dermatologist">Dermatologist</option>
-                <option value="Neurologist">Neurologist</option>
-                <option value="Pediatrician">Pediatrician</option>
-                <option value="Psychiatrist">Psychiatrist</option>
-                <option value="Radiologist">Radiologist</option>
-                <option value="Surgeon">Surgeon</option>
-                <option value="Urologist">Urologist</option>
-                <option value="General Practitioner">General Practitioner</option>
-                <option value="Gynecologist">Gynecologist</option>
-                <option value="General physician">General physician</option>
-                <option value="Gastroenterologist">Gastroenterologist</option>
+                <option>General physician</option>
+              <option>Gynecologist</option>
+              <option>Dermatologist</option>
+              <option>Pediatricians</option>
+              <option>Neurologist</option>
+              <option>Gastroenterologist</option>
               </select>
             </div>
             <div className="flex-1 flex flex-col gap-1">

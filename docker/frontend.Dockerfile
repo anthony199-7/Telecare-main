@@ -1,12 +1,12 @@
 FROM node:22-bookworm-slim AS build
 
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 
-COPY index.html vite.config.js Tailwind.config.js ./
-COPY src ./src
-COPY public ./public
+COPY frontend/index.html frontend/vite.config.js ./
+COPY frontend/src ./src
+COPY frontend/public ./public
 
 ARG VITE_BACKEND_URL=http://localhost:4000
 ENV VITE_BACKEND_URL=${VITE_BACKEND_URL}
